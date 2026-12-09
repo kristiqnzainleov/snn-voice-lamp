@@ -1,0 +1,218 @@
+<!DOCTYPE html>
+<html lang="bg">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SNN гласова лампа</title>
+<style>
+  :root { --bg:#12141b; --panel:#1b1e28; --text:#e4e6ee; --muted:#8a8fa3; --warm:#ffd66e; }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;
+         background:var(--bg); color:var(--text); transition:background .5s; }
+  body.on { background:#221f16; }
+  main { max-width:760px; margin:0 auto; padding:28px 20px 40px; }
+  h1 { font-size:26px; margin:0 0 6px; }
+  p.lead { color:var(--muted); margin:0 0 22px; line-height:1.5; }
+  .grid { display:grid; grid-template-columns:1fr 1fr; gap:20px; }
+  @media (max-width:640px) { .grid { grid-template-columns:1fr; } }
+  .card { background:var(--panel); border-radius:16px; padding:20px; }
+  .lamp { text-align:center; }
+  .lamp svg { width:100%; max-width:280px; transition:filter .5s; }
+  body.on .lamp svg { filter:drop-shadow(0 0 30px #ffd66e) drop-shadow(0 0 80px #ffb43c); }
+  #bulb { transition:fill .5s; }
+  #cone { transition:opacity .5s; }
+  .state { font-size:24px; font-weight:700; margin-top:8px; }
+  .event { color:var(--muted); min-height:22px; margin-top:4px; }
+  button { font:inherit; font-size:17px; font-weight:600; border:0; border-radius:12px;
+           padding:12px 18px; cursor:pointer; width:100%; color:#fff; background:#b23b3b; }
+  button.listening { background:#2f6b45; }
+  button:disabled { opacity:.5; cursor:wait; }
+  .row { display:flex; align-items:center; gap:10px; margin:10px 0; font-size:15px; }
+  .row .name { width:70px; }
+  .bar { flex:1; height:12px; background:#2a2e3b; border-radius:6px; overflow:hidden; }
+  .bar i { display:block; height:100%; width:0; border-radius:6px; transition:width .1s; }
+  .row .val { width:40px; text-align:right; color:var(--muted); font-variant-numeric:tabular-nums; }
+  .meta { color:var(--muted); font-size:13px; margin-top:14px; line-height:1.6; }
+  .keys { color:var(--muted); font-size:13px; margin-top:16px; }
+  a { color:#9db4ff; }
+  .err { color:#ff8a8a; margin-top:10px; font-size:14px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>SNN гласова лампа</h1>
+  <p class="lead">Кажете <b>light</b> – лампата светва и остава включена. Кажете <b>dark</b> – изгасва.
+  Всичко друго се игнорира. Разпознаването се прави от спайкова невронна мрежа
+  (<a href="https://github.com/fangwei123456/spikingjelly" target="_blank">SpikingJelly</a>),
+  която работи изцяло във вашия браузър – звукът не се изпраща никъде.</p>
+
+  <div class="grid">
+    <div class="card lamp">
+      <svg viewBox="0 0 320 330" aria-label="лампа">
+        <polygon id="cone" points="128,150 192,150 300,325 20,325" fill="#ffd66e" opacity="0"/>
+        <line x1="160" y1="0" x2="160" y2="70" stroke="#6d7080" stroke-width="4"/>
+        <polygon id="shade" points="135,70 185,70 235,150 85,150" fill="#3c4050" stroke="#8a8fa3" stroke-width="2"/>
+        <circle id="bulb" cx="160" cy="176" r="34" fill="#4a4d57" stroke="#8a8fa3" stroke-width="2"/>
+      </svg>
+      <div class="state" id="state">ИЗКЛЮЧЕНА</div>
+      <div class="event" id="event">Натиснете „Включи микрофона“</div>
+    </div>
+
+    <div class="card">
+      <button id="mic" disabled>Зареждане на модела…</button>
+      <div id="err" class="err"></div>
+      <div id="bars"></div>
+      <div class="row"><span class="name">микр.</span><span class="bar"><i id="level" style="background:#5ac67a"></i></span><span class="val" id="levelv"></span></div>
+      <div class="meta" id="meta"></div>
+      <div class="meta" id="spikes"></div>
+      <div class="keys">Клавиши: <b>L</b> / <b>D</b> – ръчно включване/изключване.</div>
+    </div>
+  </div>
+</main>
+
+<script src="snn.js"></script>
+<script>
+"use strict";
+const THRESHOLD = 0.8, GATE_DB = -50, COOLDOWN_MS = 1200, HOP_MS = 100, HISTORY = 3;
+const COLORS = { light:"#ffc850", dark:"#788cff", unknown:"#aaaab4", silence:"#5a5f6e" };
+const $ = (id) => document.getElementById(id);
+
+let model, logMel, classes, sr;
+let lampOn = localStorage.getItem("snnLampOn") === "1";
+let ring, ringPos = 0, ctxRate = 16000, history = [], lastTrigger = 0, listening = false, audioCtx;
+let armed = true;   // след команда: чака тишина/друга дума, за да не сработи същата дума два пъти
+
+function setLamp(on, note) {
+  lampOn = on;
+  localStorage.setItem("snnLampOn", on ? "1" : "0");
+  document.body.classList.toggle("on", on);
+  $("bulb").setAttribute("fill", on ? "#ffe9a8" : "#4a4d57");
+  $("shade").setAttribute("fill", on ? "#6b5a3a" : "#3c4050");
+  $("cone").setAttribute("opacity", on ? "0.18" : "0");
+  $("state").textContent = on ? "ВКЛЮЧЕНА" : "ИЗКЛЮЧЕНА";
+  if (note) $("event").textContent = note;
+}
+
+function showProbs(p) {
+  classes.forEach((c, i) => {
+    $("b_" + c).style.width = (p[i] * 100).toFixed(1) + "%";
+    $("v_" + c).textContent = p[i].toFixed(2);
+  });
+}
+
+async function init() {
+  const meta = await (await fetch("model.json")).json();
+  const bin = await (await fetch("model.bin")).arrayBuffer();
+  model = SNN.loadModel(meta, bin);
+  logMel = SNN.makeFeatures(model);
+  classes = meta.classes; sr = meta.sample_rate;
+  $("bars").innerHTML = classes.map((c) =>
+    `<div class="row"><span class="name">${c}</span><span class="bar"><i id="b_${c}" style="background:${COLORS[c]}"></i></span><span class="val" id="v_${c}">0.00</span></div>`).join("");
+  $("meta").textContent = `Модел: 2 слоя × ${meta.tensors.w1.shape[0]} Parametric LIF неврона, ` +
+    `${Math.floor(meta.n_frames / meta.frames_per_step)} времеви стъпки, ` +
+    `τ = ${(1 / meta.decay1).toFixed(2)} / ${(1 / meta.decay2).toFixed(2)}.`;
+  setLamp(lampOn);
+  $("mic").disabled = false;
+  $("mic").textContent = "● Включи микрофона";
+}
+
+// нискочестотен филтър преди понижаване на честотата (ако браузърът не даде 16 kHz)
+function lowpass(x, rate) {
+  if (rate <= sr) return x;
+  const fc = 7600 / rate, taps = 63, h = new Float32Array(taps), half = (taps - 1) / 2;
+  let sum = 0;
+  for (let i = 0; i < taps; i++) {
+    const n = i - half, w = 0.5 - 0.5 * Math.cos((2 * Math.PI * i) / (taps - 1));
+    h[i] = (n === 0 ? 2 * fc : Math.sin(2 * Math.PI * fc * n) / (Math.PI * n)) * w; sum += h[i];
+  }
+  const y = new Float32Array(x.length);
+  for (let i = 0; i < x.length; i++) {
+    let s = 0;
+    for (let k = 0; k < taps; k++) { const j = i + k - half; if (j >= 0 && j < x.length) s += x[j] * h[k]; }
+    y[i] = s / sum;
+  }
+  return y;
+}
+
+function lastSecond() {             // последната 1 s от пръстеновидния буфер, в 16 kHz
+  const n = ring.length, x = new Float32Array(n);
+  for (let i = 0; i < n; i++) x[i] = ring[(ringPos + i) % n];
+  if (ctxRate === sr) return x;
+  const y = SNN.resampleLinear(lowpass(x, ctxRate), ctxRate, sr);
+  return y.length >= sr ? y.subarray(y.length - sr) : y;
+}
+
+function step() {
+  if (!listening) return;
+  const x = lastSecond();
+  const db = SNN.rmsDb(x);
+  $("level").style.width = Math.max(0, Math.min(1, (db + 70) / 70)) * 100 + "%";
+  $("levelv").textContent = db > -99 ? db.toFixed(0) : "";
+  let p;
+  if (db < GATE_DB) {
+    p = classes.map((c) => (c === "silence" ? 1 : 0));
+  } else {
+    const out = SNN.forward(model, logMel(x));
+    p = out.probs;
+    $("spikes").textContent = `Спайкова активност: слой 1 ${(out.spikeRate1 * 100).toFixed(1)}%, слой 2 ${(out.spikeRate2 * 100).toFixed(1)}%`;
+  }
+  history.push(p); if (history.length > HISTORY) history.shift();
+  const avg = p.map((_, i) => history.reduce((s, h) => s + h[i], 0) / history.length);
+  showProbs(avg);
+
+  const now = performance.now();
+  const best = avg.indexOf(Math.max(...avg)), label = classes[best];
+  const isCommand = (label === "light" || label === "dark") && avg[best] >= THRESHOLD;
+  if (!armed) { if (!isCommand && (label === "silence" || label === "unknown")) armed = true; return; }
+  if (now - lastTrigger < COOLDOWN_MS) return;
+  if (isCommand) {
+    lastTrigger = now; history = []; armed = false;
+    const wantOn = label === "light", time = new Date().toLocaleTimeString("bg-BG");
+    if (wantOn === lampOn) $("event").textContent = `Чух „${label}“ – лампата вече е ${lampOn ? "включена" : "изключена"} (${time})`;
+    else setLamp(wantOn, `Чух „${label}“ – ${wantOn ? "ВКЛЮЧВАМ" : "ИЗКЛЮЧВАМ"} (${time})`);
+  }
+}
+
+async function startMic() {
+  $("err").textContent = "";
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({
+      audio: { channelCount: 1, echoCancellation: false, noiseSuppression: false, autoGainControl: false },
+    });
+    let source;
+    try {                                     // най-добре: браузърът сам дава 16 kHz
+      audioCtx = new AudioContext({ sampleRate: sr });
+      source = audioCtx.createMediaStreamSource(stream);
+    } catch (e) {                             // напр. Firefox: собствената честота + филтър
+      if (audioCtx) audioCtx.close();
+      audioCtx = new AudioContext();
+      source = audioCtx.createMediaStreamSource(stream);
+    }
+    ctxRate = audioCtx.sampleRate;
+    ring = new Float32Array(Math.round(ctxRate)); ringPos = 0;
+    const proc = audioCtx.createScriptProcessor(1024, 1, 1);
+    proc.onaudioprocess = (ev) => {
+      const d = ev.inputBuffer.getChannelData(0);
+      for (let i = 0; i < d.length; i++) { ring[ringPos] = d[i]; ringPos = (ringPos + 1) % ring.length; }
+    };
+    const mute = audioCtx.createGain(); mute.gain.value = 0;   // процесорът трябва да е свързан към изход
+    source.connect(proc); proc.connect(mute); mute.connect(audioCtx.destination);
+    listening = true;
+    setInterval(step, HOP_MS);
+    $("mic").textContent = "Слушам… кажете „light“ или „dark“";
+    $("mic").classList.add("listening"); $("mic").disabled = true;
+    $("event").textContent = `Микрофонът е включен (${ctxRate} Hz)`;
+  } catch (e) {
+    $("err").textContent = "Няма достъп до микрофона: " + e.message;
+  }
+}
+
+$("mic").addEventListener("click", startMic);
+document.addEventListener("keydown", (e) => {
+  if (e.key === "l" || e.key === "L") setLamp(true, "Ръчно: включена");
+  if (e.key === "d" || e.key === "D") setLamp(false, "Ръчно: изключена");
+});
+init().catch((e) => { $("err").textContent = "Грешка при зареждане на модела: " + e.message; });
+</script>
+</body>
+</html>

@@ -1,6 +1,0 @@
---extra-index-url https://download.pytorch.org/whl/cpu
-torch
-spikingjelly
-numpy<2
-huggingface_hub<0.26
-pydantic<2.11

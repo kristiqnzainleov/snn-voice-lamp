@@ -42,10 +42,15 @@
 | `train.py`            | обучение, записва `checkpoints/snn_kws.pt` |
 | `predict.py`          | класифициране на WAV файлове |
 | `lamp_app.py`         | приложението с лампата (macOS/настолно, pygame) |
-| `space/`              | уеб версия за Hugging Face Space (Gradio) |
+| `web/`                | уеб версия: SNN на чист JavaScript в браузъра (статичен HF Space) |
 | `hf_train.py`         | обучение в облака с Hugging Face Jobs |
 
-**Онлайн демо:** https://huggingface.co/spaces/Kirsko/snn-voice-lamp
+**Онлайн демо (работи в браузъра):** https://huggingface.co/spaces/Kirsko/snn-voice-lamp
+
+Уеб версията (`web/`) не ползва Python сървър: `web/export_weights.py` изнася
+теглата (BatchNorm е вграден в Linear), а `web/snn.js` изпълнява същата мрежа –
+log-mel, Parametric LIF неврони, рекурентен слой – на JavaScript. Проверено срещу
+PyTorch: същият отговор в 40/40 клипа, разлика във вероятностите < 1e-6.
 
 ## Данни в хранилището
 

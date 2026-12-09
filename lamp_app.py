@@ -65,6 +65,7 @@ class Detector:
         self.model, self.threshold, self.gate_db, self.cooldown = model, threshold, gate_db, cooldown
         self.history = collections.deque(maxlen=3)
         self.last_trigger = 0.0
+        self.armed = True
         self.probs = np.array([0, 0, 0, 1.0])
         self.raw = self.probs
         self.level_db = -100.0
@@ -84,12 +85,18 @@ class Detector:
         self.history.append(probs)
         self.probs = np.mean(self.history, axis=0)
 
+        best = int(self.probs.argmax())
+        is_command = CLASSES[best] in ("light", "dark") and self.probs[best] >= self.threshold
+        if not self.armed:          # след команда: чака тишина/друга дума (една дума = една команда)
+            if not is_command and CLASSES[best] in ("silence", "unknown"):
+                self.armed = True
+            return None
         if time.time() - self.last_trigger < self.cooldown:
             return None
-        best = int(self.probs.argmax())
-        if CLASSES[best] in ("light", "dark") and self.probs[best] >= self.threshold:
+        if is_command:
             self.last_trigger = time.time()
             self.history.clear()
+            self.armed = False
             return CLASSES[best]
         return None
 

@@ -1,0 +1,91 @@
+{
+ "classes": [
+  "light",
+  "dark",
+  "unknown",
+  "silence"
+ ],
+ "sample_rate": 16000,
+ "n_fft": 512,
+ "win_length": 400,
+ "hop_length": 160,
+ "n_mels": 40,
+ "frames_per_step": 2,
+ "n_frames": 98,
+ "decay1": 0.6299360990524292,
+ "decay2": 0.5878579020500183,
+ "v_threshold": 1.0,
+ "tensors": {
+  "w1": {
+   "shape": [
+    256,
+    80
+   ],
+   "offset": 0
+  },
+  "b1": {
+   "shape": [
+    256
+   ],
+   "offset": 20480
+  },
+  "w2": {
+   "shape": [
+    256,
+    256
+   ],
+   "offset": 20736
+  },
+  "b2": {
+   "shape": [
+    256
+   ],
+   "offset": 86272
+  },
+  "rec2": {
+   "shape": [
+    256,
+    256
+   ],
+   "offset": 86528
+  },
+  "wo": {
+   "shape": [
+    4,
+    256
+   ],
+   "offset": 152064
+  },
+  "bo": {
+   "shape": [
+    4
+   ],
+   "offset": 153088
+  },
+  "feat_mean": {
+   "shape": [
+    40
+   ],
+   "offset": 153092
+  },
+  "feat_std": {
+   "shape": [
+    40
+   ],
+   "offset": 153132
+  },
+  "mel_fb": {
+   "shape": [
+    40,
+    257
+   ],
+   "offset": 153172
+  },
+  "window": {
+   "shape": [
+    400
+   ],
+   "offset": 163452
+  }
+ }
+}
