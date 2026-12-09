@@ -1,0 +1,15 @@
+# среда и кеш
+.venv/
+__pycache__/
+*.pyc
+.DS_Store
+
+# локално състояние на лампата
+lamp_state.json
+
+# стари версии на модела (актуалният е checkpoints/snn_kws.pt)
+checkpoints/snn_kws_run*.pt
+
+# синтетичните клипове от гласовете на macOS не се разпространяват
+# (лиценз на Apple); генерират се наново с: python make_tts_dataset.py
+data/**/tts_*.wav
