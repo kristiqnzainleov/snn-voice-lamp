@@ -61,11 +61,12 @@ class Microphone:
 class Detector:
     """SNN + правила за решение (усредняване, праг, пауза след команда)."""
 
-    def __init__(self, model, threshold, gate_db, cooldown=1.2):
+    def __init__(self, model, threshold, gate_db, cooldown=1.2, confirm=2):
         self.model, self.threshold, self.gate_db, self.cooldown = model, threshold, gate_db, cooldown
         self.history = collections.deque(maxlen=3)
         self.last_trigger = 0.0
         self.armed = True
+        self.confirm, self.run, self.run_label = confirm, 0, None
         self.probs = np.array([0, 0, 0, 1.0])
         self.raw = self.probs
         self.level_db = -100.0
@@ -93,7 +94,14 @@ class Detector:
             return None
         if time.time() - self.last_trigger < self.cooldown:
             return None
+        # командата трябва да се потвърди в `confirm` поредни момента
         if is_command:
+            self.run = self.run + 1 if self.run_label == best else 1
+            self.run_label = best
+        else:
+            self.run, self.run_label = 0, None
+        if is_command and self.run >= self.confirm:
+            self.run, self.run_label = 0, None
             self.last_trigger = time.time()
             self.history.clear()
             self.armed = False
@@ -181,7 +189,7 @@ def draw_panel(screen, fonts, det: Detector, status: str, last_event: str):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--threshold", type=float, default=0.8, help="минимална вероятност за команда")
+    ap.add_argument("--threshold", type=float, default=0.9, help="минимална вероятност за команда")
     ap.add_argument("--gate-db", type=float, default=-50, help="под това ниво = тишина")
     ap.add_argument("--mic", default=None,
                     help="номер или част от името на микрофона, напр. \"MacBook\" (виж --list-mics)")

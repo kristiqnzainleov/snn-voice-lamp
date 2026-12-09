@@ -73,14 +73,14 @@
 <script src="snn.js"></script>
 <script>
 "use strict";
-const THRESHOLD = 0.8, GATE_DB = -50, COOLDOWN_MS = 1200, HOP_MS = 100, HISTORY = 3;
+const THRESHOLD = 0.9, CONFIRM = 2, GATE_DB = -50, COOLDOWN_MS = 1200, HOP_MS = 100, HISTORY = 3;
 const COLORS = { light:"#ffc850", dark:"#788cff", unknown:"#aaaab4", silence:"#5a5f6e" };
 const $ = (id) => document.getElementById(id);
 
 let model, logMel, classes, sr;
 let lampOn = localStorage.getItem("snnLampOn") === "1";
 let ring, ringPos = 0, ctxRate = 16000, history = [], lastTrigger = 0, listening = false, audioCtx;
-let armed = true;   // след команда: чака тишина/друга дума, за да не сработи същата дума два пъти
+let armed = true, run = 0, runLabel = null;  // run: поредни потвърждения на командата   // след команда: чака тишина/друга дума, за да не сработи същата дума два пъти
 
 function setLamp(on, note) {
   lampOn = on;
@@ -165,7 +165,10 @@ function step() {
   const isCommand = (label === "light" || label === "dark") && avg[best] >= THRESHOLD;
   if (!armed) { if (!isCommand && (label === "silence" || label === "unknown")) armed = true; return; }
   if (now - lastTrigger < COOLDOWN_MS) return;
-  if (isCommand) {
+  // командата трябва да се потвърди в CONFIRM поредни момента (по-малко грешни включвания)
+  if (isCommand) { run = runLabel === label ? run + 1 : 1; runLabel = label; } else { run = 0; runLabel = null; }
+  if (isCommand && run >= CONFIRM) {
+    run = 0; runLabel = null;
     lastTrigger = now; history = []; armed = false;
     const wantOn = label === "light", time = new Date().toLocaleTimeString("bg-BG");
     if (wantOn === lampOn) $("event").textContent = `Чух „${label}“ – лампата вече е ${lampOn ? "включена" : "изключена"} (${time})`;
