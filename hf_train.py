@@ -42,6 +42,8 @@ def launch(args):
         "pip install -q spikingjelly huggingface_hub numpy",
         f"hf download {data_repo} --repo-type dataset --local-dir /work --quiet",
         "cd /work",
+        *([f"python -u add_speech_commands.py --per-word {args.speech_commands}"]
+          if args.speech_commands > 0 else []),
         f"python -u train.py --device cuda --workers 6 --epochs {args.epochs} --hidden {args.hidden}",
         f"hf upload {model_repo} checkpoints/snn_kws.pt snn_kws.pt",
         "echo МОДЕЛЪТ_Е_КАЧЕН",
@@ -61,6 +63,8 @@ def main():
     ap.add_argument("--timeout", default="1h")
     ap.add_argument("--epochs", type=int, default=80)
     ap.add_argument("--hidden", type=int, default=256)
+    ap.add_argument("--speech-commands", type=int, default=0,
+                    help="клипа на дума от Google Speech Commands за класа unknown (0 = без)")
     ap.add_argument("--logs", metavar="JOB_ID")
     ap.add_argument("--fetch", action="store_true")
     args = ap.parse_args()
